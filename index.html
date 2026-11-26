@@ -1,1 +1,267 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NEON RACER | מרוץ החיים</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#080b14;color:white;font-family:Arial,sans-serif;overflow:hidden}
+#app{height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px}
+header{width:min(440px,100%);display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:23px;font-weight:900;letter-spacing:2px;color:#00eaff}
+.stats{display:flex;gap:18px;text-align:center}
+.stats small{display:block;color:#8995a9;font-size:10px;margin-bottom:4px}
+.stats strong{font-size:19px}
+.game{position:relative;width:min(440px,100%);height:min(76dvh,720px);min-height:350px;background:#202a32;border:2px solid #26394c;border-radius:15px;overflow:hidden;box-shadow:0 0 40px #00d9ff20}
+canvas{width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;background:#07101ceF;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:25px;z-index:5}
+.overlay h1{font-size:38px;color:#00eaff;margin-bottom:12px;text-shadow:0 0 20px #00eaff}
+.overlay p{color:#b9c6d8;line-height:1.8;margin-bottom:22px}
+button{border:0;cursor:pointer;font-weight:bold}
+.mainbtn{background:#00eaff;color:#06101a;padding:15px 35px;border-radius:9px;font-size:17px;box-shadow:0 0 25px #00eaff55}
+.mainbtn:active{transform:scale(.96)}
+.hidden{display:none!important}
+.controls{display:flex;justify-content:center;gap:35px;direction:ltr}
+.control{width:75px;height:53px;border-radius:13px;background:#17283a;color:#00eaff;border:1px solid #00eaff66;font-size:27px;touch-action:none}
+.control:active{background:#00eaff;color:#07101a}
+.hint{color:#74849a;font-size:11px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+ <div class="logo">⚡ NEON RACER</div>
+ <div class="stats">
+  <div><small>ניקוד</small><strong id="score">0</strong></div>
+  <div><small>שיא</small><strong id="best">0</strong></div>
+  <div><small>מהירות</small><strong id="speed">1</strong></div>
+ </div>
+</header>
+
+<div class="game">
+ <canvas id="game"></canvas>
+ <div class="overlay" id="start">
+  <div style="font-size:65px">🏎️</div>
+  <h1>NEON RACER</h1>
+  <p>מוכן למרוץ?<br>התחמק מהמכוניות, צבור נקודות<br>ונסה לשבור את השיא שלך!</p>
+  <button class="mainbtn" onclick="startGame()">התחל מרוץ 🚀</button>
+  <p style="font-size:12px;margin-top:18px;margin-bottom:0">מחשב: חצים ימינה ושמאלה<br>מובייל: השתמש בכפתורי השליטה</p>
+ </div>
+ <div class="overlay hidden" id="over">
+  <div style="font-size:55px">💥</div>
+  <h1>GAME OVER</h1>
+  <p>המרוץ הסתיים!<br>הניקוד שלך: <strong id="final">0</strong></p>
+  <button class="mainbtn" onclick="startGame()">נסה שוב 🔄</button>
+ </div>
+</div>
+
+<div class="controls">
+ <button class="control" id="left">◀</button>
+ <button class="control" id="right">▶</button>
+</div>
+<div class="hint">התחמק ממכוניות אחרות והישאר על הכביש!</div>
+</div>
+
+<script>
+const canvas=document.getElementById('game');
+const ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score');
+const speedEl=document.getElementById('speed');
+const bestEl=document.getElementById('best');
+
+let W=400,H=650;
+let running=false,score=0,speed=4,roadOffset=0;
+let enemies=[],lastSpawn=0,lastTime=0;
+let keys={left:false,right:false};
+let best=Number(localStorage.getItem('neonBest')||0);
+bestEl.textContent=best;
+
+const player={x:0,y:0,w:42,h:72,color:'#00eaff'};
+const colors=['#ff315b','#ffb52e','#a879ff','#42e879'];
+
+function resize(){
+ const r=canvas.getBoundingClientRect();
+ const dpr=Math.min(devicePixelRatio||1,2);
+ canvas.width=Math.round(r.width*dpr);
+ canvas.height=Math.round(r.height*dpr);
+ W=canvas.width;H=canvas.height;
+ ctx.setTransform(1,0,0,1,0,0);
+ player.w=W*.105;
+ player.h=player.w*1.72;
+ player.y=H-player.h-H*.055;
+ if(!running)player.x=W/2-player.w/2;
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+function road(){
+ const center=W/2,roadW=W*.72,left=center-roadW/2;
+ ctx.fillStyle='#253d35';
+ ctx.fillRect(0,0,W,H);
+ // דשא
+ for(let y=0;y<H;y+=55){
+  ctx.fillStyle='#294a3a';
+  ctx.fillRect(0,y,W,25);
+ }
+ ctx.fillStyle='#30343d';
+ ctx.fillRect(left,0,roadW,H);
+ // שוליים
+ ctx.fillStyle='#e9e9e9';
+ ctx.fillRect(left,0,5,H);
+ ctx.fillRect(left+roadW-5,0,5,H);
+ ctx.fillStyle='#ec4260';
+ for(let y=-60+(roadOffset%70);y<H;y+=70){
+  ctx.fillRect(left,y,5,35);
+  ctx.fillRect(left+roadW-5,y,5,35);
+ }
+ // קווים
+ ctx.fillStyle='#d8e1e7';
+ for(let lane=1;lane<3;lane++){
+  let x=left+roadW*lane/3;
+  for(let y=-90+(roadOffset%100);y<H;y+=100){
+   ctx.fillRect(x-2,y,4,48);
+  }
+ }
+}
+
+function car(x,y,w,h,color,isPlayer=false){
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.fillStyle='#10151c';
+ ctx.fillRect(-w*.07,h*.16,w*1.14,h*.25);
+ ctx.fillRect(-w*.07,h*.68,w*1.14,h*.22);
+ ctx.fillStyle=color;
+ ctx.beginPath();
+ ctx.roundRect(0,0,w,h,w*.22);
+ ctx.fill();
+ // חלונות
+ ctx.fillStyle=isPlayer?'#183b51':'#263a4b';
+ ctx.beginPath();
+ ctx.roundRect(w*.17,h*.19,w*.66,h*.25,5);
+ ctx.fill();
+ ctx.beginPath();
+ ctx.roundRect(w*.17,h*.55,w*.66,h*.17,4);
+ ctx.fill();
+ // פנסים
+ ctx.fillStyle='#fff4b0';
+ ctx.fillRect(w*.12,3,w*.2,5);
+ ctx.fillRect(w*.68,3,w*.2,5);
+ ctx.fillStyle='#ff284f';
+ ctx.fillRect(w*.12,h-6,w*.2,4);
+ ctx.fillRect(w*.68,h-6,w*.2,4);
+ if(isPlayer){
+  ctx.shadowColor='#00eaff';
+  ctx.shadowBlur=18;
+  ctx.strokeStyle='#00eaff';
+  ctx.lineWidth=2;
+  ctx.stroke();
+ }
+ ctx.restore();
+}
+
+function spawn(){
+ const roadW=W*.72,left=W/2-roadW/2;
+ const lane=Math.floor(Math.random()*3);
+ const w=player.w;
+ enemies.push({
+  x:left+roadW*(lane+.5)/3-w/2,
+  y:-player.h,
+  w,h:player.h,
+  color:colors[Math.floor(Math.random()*colors.length)]
+ });
+}
+
+function collision(a,b){
+ return a.x+7<b.x+b.w-7 &&
+ a.x+a.w-7>b.x+7 &&
+ a.y+8<b.y+b.h-8 &&
+ a.y+a.h-8>b.y+8;
+}
+
+function draw(t){
+ if(!running)return;
+ const dt=Math.min((t-lastTime)/16.67||1,2);
+ lastTime=t;
+ roadOffset+=speed*dt;
+ road();
+ const roadW=W*.72,left=W/2-roadW/2;
+ const maxX=left+roadW-player.w;
+ if(keys.left)player.x-=W*.009*dt;
+ if(keys.right)player.x+=W*.009*dt;
+ player.x=Math.max(left+5,Math.min(maxX-5,player.x));
+ car(player.x,player.y,player.w,player.h,player.color,true);
+ if(t-lastSpawn>Math.max(430,1100-score*2)){
+  spawn();lastSpawn=t;
+ }
+ for(let i=enemies.length-1;i>=0;i--){
+  const e=enemies[i];
+  e.y+=speed*dt;
+  car(e.x,e.y,e.w,e.h,e.color);
+  if(collision(player,e)){endGame();return}
+  if(e.y>H){
+   enemies.splice(i,1);
+   score++;
+   scoreEl.textContent=score;
+   speed=Math.min(12,4+score*.13);
+   speedEl.textContent=Math.round(speed/4);
+  }
+ }
+ requestAnimationFrame(draw);
+}
+
+function startGame(){
+ score=0;speed=4;roadOffset=0;
+ enemies=[];lastSpawn=0;
+ player.x=W/2-player.w/2;
+ scoreEl.textContent='0';
+ speedEl.textContent='1';
+ document.getElementById('start').classList.add('hidden');
+ document.getElementById('over').classList.add('hidden');
+ running=true;
+ lastTime=performance.now();
+ requestAnimationFrame(draw);
+}
+
+function endGame(){
+ running=false;
+ document.getElementById('final').textContent=score;
+ document.getElementById('over').classList.remove('hidden');
+ if(score>best){
+  best=score;
+  localStorage.setItem('neonBest',best);
+  bestEl.textContent=best;
+ }
+}
+
+document.addEventListener('keydown',e=>{
+ if(['ArrowLeft','ArrowRight','a','d','A','D'].includes(e.key)){
+  e.preventDefault();
+  if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=true;
+  if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=true;
+ }
+});
+document.addEventListener('keyup',e=>{
+ if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=false;
+ if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=false;
+});
+
+function bind(id,key){
+ const el=document.getElementById(id);
+ el.addEventListener('pointerdown',e=>{
+  e.preventDefault();keys[key]=true;
+ });
+ ['pointerup','pointerleave','pointercancel'].forEach(ev=>
+  el.addEventListener(ev,()=>keys[key]=false)
+ );
+}
+bind('left','left');
+bind('right','right');
+
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){keys.left=false;keys.right=false}
+});
+</script>
+</body>
+</html>
 
